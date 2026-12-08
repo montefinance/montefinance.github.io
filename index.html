@@ -453,7 +453,7 @@ function abrir(r,novo){
   <div class="grand"><span>Total</span><b>${fm(r.total)}</b></div>
   <dl class="kv" style="border:0"><dt>Responsável</dt><dd>${esc(nomeResp(r))}</dd>${r.conferente?`<dt>Conferente</dt><dd>${esc(r.conferente)}</dd>`:''}${r.obs?`<dt>Obs.</dt><dd>${esc(r.obs)}</dd>`:''}</dl>
   ${novo?'<div class="ok">✓ Registrado</div>':''}${fts?`<div class="fotos">${fts}</div>`:''}</div></div>
-  <div class="acts"><button class="wa" id="pngBtn">Enviar comprovante (imagem)</button><p class="shareHint">Abre o menu de compartilhar: escolha o WhatsApp.</p>
+  <div class="acts"><button class="wa" id="pngBtn">Enviar comprovante (imagem)</button><p class="shareHint">Escolha o WhatsApp. O texto do relatório vai junto; se não aparecer, é só colar na legenda (já fica copiado).</p>
   <a class="sec2" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(texto(r))}">Enviar como texto no WhatsApp</a>
   <button class="sec2" id="cpBtn">Copiar texto</button>
   <button class="sec2" id="fecha">${novo?'Novo lançamento':'Fechar'}</button>
@@ -503,6 +503,8 @@ function desenha(r,imgs){
 }
 function baixar(blob,nome){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=nome;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}
 async function png(r,btn){
+  const msg=texto(r);
+  try{navigator.clipboard&&navigator.clipboard.writeText(msg).catch(()=>{})}catch(e){}
   const txt=btn.textContent;btn.disabled=true;btn.textContent='Gerando imagem…';
   try{
     if(admin&&(r.fotos||[]).length&&!(r._imgs&&r._imgs.filter(Boolean).length))await carregaFotos(r);
@@ -510,7 +512,7 @@ async function png(r,btn){
     let blob;try{blob=await desenha(r,imgs)}catch(e){blob=await desenha(r,[])}
     const nome=`Comprovante ${r.protocolo}.jpg`,file=new File([blob],nome,{type:'image/jpeg'});
     if(navigator.canShare&&navigator.canShare({files:[file]})){
-      try{await navigator.share({files:[file],title:nome})}catch(e){if(e&&e.name!=='AbortError')baixar(blob,nome)}
+      try{await navigator.share({files:[file],text:msg})}catch(e){if(e&&e.name!=='AbortError')baixar(blob,nome)}
     }else{baixar(blob,nome);toast('Imagem salva. Anexe no WhatsApp pela galeria.')}
   }catch(e){toast('Não foi possível gerar a imagem. Tente de novo.')}
   finally{btn.disabled=false;btn.textContent=txt}
