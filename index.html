@@ -359,7 +359,7 @@ const msgErro=e=>({rede:'Sem conexão. Verifique a internet e tente de novo.',ap
 
 /* ---------- acesso ---------- */
 function sair(msg){
-  pin='';admin=false;geral=false;igSel='';igrejas=[];todos=[];cfgCache={};ls.set('mf_pin','');lista=[];$('#igSel').hidden=true;$('#igreja').hidden=false;$('#igreja').textContent='Igrejas do Monte';
+  pin='';admin=false;geral=false;igSel='';igrejas=[];todos=[];cfgCache={};modoTodas();['dinheiro','maquina','moedas','pix'].forEach(k=>$('#v-'+k).value='');sel.culto=null;sel.campanha=null;upTotal();ls.set('mf_pin','');lista=[];$('#igSel').hidden=true;$('#igreja').hidden=false;$('#igreja').textContent='Igrejas do Monte';
   $('#tabs').hidden=true;$('#sair').hidden=true;document.querySelector('.adm')?.remove();show('lancar');
   $('#pin').hidden=false;$('#pinIn').value='';
   const e=$('#pinErr');e.textContent=msg||'';e.hidden=!msg;
@@ -374,6 +374,8 @@ async function entrar(p,silencioso){
     ls.set('mf_pin',p);
     aplicaCfg(j);if(j.igreja)cfgCache[j.igreja]=j.cfg;
     geral=j.papel==='geral';admin=geral||j.papel==='admin';
+    if(!geral){igSel='';$('#igSel').hidden=true;$('#igreja').hidden=false}
+    modoTodas();
     if(geral){igrejas=j.igrejas||[];igSel=igSel||j.igreja||'IGMSP';montaSeletor()}
     $('#pin').hidden=true;$('#sair').hidden=false;
     if(admin){$('#tabs').hidden=false;document.querySelector('.adm')?.remove();$('h1').insertAdjacentHTML('beforeend',`<span class="adm">${geral?'Adm Geral':'Adm'}</span>`);carregarLista()}
