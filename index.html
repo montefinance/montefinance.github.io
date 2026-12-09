@@ -343,7 +343,7 @@ const nomeRec=r=>(r&&r.igreja&&nomeIg(r.igreja))||cfg.nome;
 let sel={culto:null,campanha:null},fotos=[],lista=[],enviando=false;
 const nomeResp=r=>r.responsavel||r.tesoureiro||'';
 
-const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2600)};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),Math.max(2600,m.length*60))};
 const banner=m=>{const b=$('#banner');b.textContent=m||'';b.style.display=m?'block':'none'};
 
 /* ---------- motor ---------- */
@@ -554,8 +554,17 @@ function filtraLista(){lista=geral?(igSel==='TODAS'?todos.slice():todos.filter(r
 async function carregarLista(){
   if(!admin)return;
   carregando=true;if(!$('#v-relatorio').hidden)renderRel();
-  try{const j=await call('listar',geral?{igreja:'TODAS'}:{});if(j.ok){todos=ordena(j.lista||[]);}}
-  catch(e){if(e.code!=='pin')toast('Não foi possível carregar os lançamentos')}
+  try{
+    let j=null;try{j=await call('listar',geral?{igreja:'TODAS'}:{})}catch(e){if(e.code==='pin')throw e}
+    if(j&&j.ok)todos=ordena(j.lista||[]);
+    else if(geral&&igrejas.length){
+      /* se uma igreja não responder, carrega as outras uma a uma e avisa qual falhou */
+      const res=await Promise.all(igrejas.map(i=>call('listar',{igreja:i.sigla}).then(r=>r.ok?r.lista||[]:null).catch(()=>null)));
+      const falhas=igrejas.filter((_,k)=>!res[k]).map(i=>i.nome);
+      todos=ordena(res.filter(Boolean).flat());
+      if(falhas.length)toast(`Não carregou: ${falhas.join(', ')}. Toque em Atualizar daqui a pouco.`);
+    }else toast('Não foi possível carregar os lançamentos'+(j&&j.detalhe?` (${String(j.detalhe).slice(0,80)})`:''));
+  }catch(e){if(e.code!=='pin')toast(msgErro(e))}
   finally{carregando=false;filtraLista()}
 }
 $('#atualizar').onclick=async e=>{const b=e.currentTarget;b.disabled=true;await carregarLista();b.disabled=false;toast('Lançamentos atualizados')};
