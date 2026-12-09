@@ -48,7 +48,8 @@ button{cursor:pointer}
   <div class="wrap">
     <button class="sair" id="sair" type="button" hidden>Sair</button>
     <h1>Painel de Relatório</h1>
-    <p class="sub" id="igreja">Igreja do Monte São Paulo</p>
+    <p class="sub" id="igreja">Igrejas do Monte</p>
+    <select id="igSel" class="igsel" hidden aria-label="Igreja"></select>
     <nav class="tabs" role="tablist" id="tabs" hidden>
       <button role="tab" data-v="lancar" aria-selected="true">Lançar</button>
       <button role="tab" data-v="relatorio" aria-selected="false">Relatórios</button>
@@ -93,6 +94,7 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
 <div class="banner" id="banner"></div>
 
 <section id="v-lancar">
+  <div class="sec" id="todasAviso" hidden><h2>Escolha uma igreja</h2><p class="hint" style="margin:0">Para lançar, selecione uma igreja no topo. "Todas as igrejas" serve para ver o relatório consolidado.</p></div>
   <div class="sec">
     <h2><i>1</i>Culto</h2>
     <p class="sub2">Selecione o Culto e a Data</p>
@@ -158,6 +160,7 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
     <div class="hint" id="rCount"></div>
     <div class="meios" id="rMeios"></div>
   </div>
+  <div class="sec" id="secIg" hidden><h2>Por igreja</h2><div class="rows" id="rIg"></div></div>
   <div class="sec"><h2>Por campanha</h2><div class="rows" id="rCamp"></div></div>
   <div class="sec"><h2>Por culto</h2><div class="rows" id="rCulto"></div></div>
   <div class="sec" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -173,7 +176,7 @@ label.f{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
     <label class="f" for="cfNome">Nome que aparece no comprovante</label>
     <input class="in" id="cfNome">
     <label class="f" for="cfSigla">Sigla do protocolo</label>
-    <input class="in" id="cfSigla" maxlength="10" autocapitalize="characters" style="text-transform:uppercase">
+    <input class="in" id="cfSigla" maxlength="10" readonly>
     <p class="hint">O protocolo fica sigla + data, ex.: IGMSP08122026. Lançamentos seguintes no mesmo dia recebem -02, -03…</p>
     <label class="f" for="cfCultos">Cultos (um por linha)</label>
     <textarea class="in" id="cfCultos" rows="5"></textarea>
@@ -283,6 +286,11 @@ input[type=date]::-webkit-date-and-time-value,input[type=month]::-webkit-date-an
 .top .sub{margin:4px 0 0;color:rgba(255,255,255,.62);font-size:15px}
 .tabs[hidden]{display:none}
 .top:has(.tabs[hidden]){padding-bottom:24px}
+.top h1{padding-right:76px}
+.top h1 .adm{white-space:nowrap}
+.igsel{margin:8px 0 0;max-width:100%;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:8px 34px 8px 14px;font:600 15px Figtree,sans-serif;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#c49a6c 50%),linear-gradient(135deg,#c49a6c 50%,transparent 50%);background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;background-size:5px 5px;background-repeat:no-repeat;min-height:40px}
+.igsel option{color:#1c1c1e}
+.igtag{display:inline-block;font:700 11px Figtree,sans-serif;color:var(--acc);border:1px solid currentColor;border-radius:6px;padding:0 5px;margin-right:6px;vertical-align:1px}
 .adm{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:#c49a6c;color:#1c1c1e;font:600 12px Figtree,sans-serif;vertical-align:middle}
 </style>
 <style>
@@ -303,7 +311,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=month]::-webkit-date-an
 </style>
 <div class="pin" id="pin"><div class="pinbox">
   <img class="logo" src="logo.png" alt="Monte Finance">
-  <p class="ig" id="pinIgreja">Igreja do Monte São Paulo</p>
+  <p class="ig" id="pinIgreja">Tesouraria das Igrejas do Monte</p>
   <form id="pinForm"><label for="pinIn">Digite o PIN de acesso</label>
   <input id="pinIn" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" required>
   <button class="btn" id="pinBtn" type="submit">Entrar</button></form>
@@ -329,7 +337,9 @@ const dataBR=s=>{if(!s)return'';const d=dt(s);return `${DIAS[d.getDay()]}, ${pad
 const parse=v=>{v=String(v||'').replace(/[^\d,.-]/g,'');if(!v)return 0;if(v.includes(','))v=v.replace(/\./g,'').replace(',','.');const n=parseFloat(v);return isFinite(n)&&n>0?Math.round(n*100)/100:0};
 const DEF={nome:'Igreja do Monte São Paulo',sigla:'IGMSP',cultos:['Domingo','Terça-feira','Sexta-feira','Sábado'],campanhas:['Dízimo / Oferta','Propósito','Sacrifício','Manutenção da igreja','Voto','Evangelização']};
 const ls={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
-let cfg={...DEF},pin='',admin=false;
+let cfg={...DEF},pin='',admin=false,geral=false,igSel='',igrejas=[];
+const nomeIg=s=>(igrejas.find(i=>i.sigla===s)||{}).nome||'';
+const nomeRec=r=>(r&&r.igreja&&nomeIg(r.igreja))||cfg.nome;
 let sel={culto:null,campanha:null},fotos=[],lista=[],enviando=false;
 const nomeResp=r=>r.responsavel||r.tesoureiro||'';
 
@@ -340,7 +350,7 @@ const banner=m=>{const b=$('#banner');b.textContent=m||'';b.style.display=m?'blo
 async function call(acao,extra={}){
   if(!API)throw Object.assign(new Error('sem motor'),{code:'api'});
   let r;
-  try{r=await fetch(API,{method:'POST',body:JSON.stringify({acao,pin,...extra})})}catch(e){throw Object.assign(new Error('rede'),{code:'rede'})}
+  try{r=await fetch(API,{method:'POST',body:JSON.stringify({acao,pin,igreja:igSel||undefined,...extra})})}catch(e){throw Object.assign(new Error('rede'),{code:'rede'})}
   let j;try{j=await r.json()}catch(e){throw Object.assign(new Error('resposta'),{code:'resposta'})}
   if(!j.ok&&j.erro==='pin'){sair('PIN incorreto ou alterado. Digite novamente.');throw Object.assign(new Error('pin'),{code:'pin'})}
   return j;
@@ -349,7 +359,7 @@ const msgErro=e=>({rede:'Sem conexão. Verifique a internet e tente de novo.',ap
 
 /* ---------- acesso ---------- */
 function sair(msg){
-  pin='';admin=false;ls.set('mf_pin','');lista=[];
+  pin='';admin=false;geral=false;igSel='';igrejas=[];ls.set('mf_pin','');lista=[];$('#igSel').hidden=true;$('#igreja').hidden=false;$('#igreja').textContent='Igrejas do Monte';
   $('#tabs').hidden=true;$('#sair').hidden=true;document.querySelector('.adm')?.remove();show('lancar');
   $('#pin').hidden=false;$('#pinIn').value='';
   const e=$('#pinErr');e.textContent=msg||'';e.hidden=!msg;
@@ -362,11 +372,11 @@ async function entrar(p,silencioso){
     const j=await call('entrar');
     if(!j.ok)throw new Error();
     ls.set('mf_pin',p);
-    const c=j.cfg||{};cfg={nome:c.nome||DEF.nome,sigla:c.sigla||DEF.sigla,cultos:c.cultos?.length?c.cultos:DEF.cultos,campanhas:c.campanhas?.length?c.campanhas:DEF.campanhas};
-    renderCfg();
-    admin=j.papel==='admin';
+    aplicaCfg(j);
+    geral=j.papel==='geral';admin=geral||j.papel==='admin';
+    if(geral){igrejas=j.igrejas||[];igSel=igSel||j.igreja||'IGMSP';montaSeletor()}
     $('#pin').hidden=true;$('#sair').hidden=false;
-    if(admin){$('#tabs').hidden=false;if(!document.querySelector('.adm'))$('h1').insertAdjacentHTML('beforeend','<span class="adm">Adm</span>');carregarLista()}
+    if(admin){$('#tabs').hidden=false;document.querySelector('.adm')?.remove();$('h1').insertAdjacentHTML('beforeend',`<span class="adm">${geral?'Adm Geral':'Adm'}</span>`);carregarLista()}
   }catch(e){
     if(e.code!=='pin'){if(silencioso&&e.code==='rede'){$('#pin').hidden=true;banner('Sem conexão agora. O app tenta de novo quando você enviar.');return}
       $('#pin').hidden=false;const er=$('#pinErr');er.textContent=msgErro(e);er.hidden=false}
@@ -375,6 +385,19 @@ async function entrar(p,silencioso){
 $('#pinForm').onsubmit=e=>{e.preventDefault();const v=$('#pinIn').value.trim();if(v)entrar(v)};
 $('#sair').onclick=()=>sair('');
 
+function aplicaCfg(j){const c=j.cfg||{};cfg={nome:c.nome||j.nomeIgreja||DEF.nome,sigla:c.sigla||j.igreja||DEF.sigla,cultos:c.cultos?.length?c.cultos:DEF.cultos,campanhas:c.campanhas?.length?c.campanhas:DEF.campanhas};renderCfg()}
+function montaSeletor(){
+  const el=$('#igSel');
+  el.innerHTML=igrejas.map(i=>`<option value="${esc(i.sigla)}">${esc(i.nome)}</option>`).join('')+'<option value="TODAS">Todas as igrejas</option>';
+  el.value=igSel;el.hidden=false;$('#igreja').hidden=true;modoTodas();
+}
+function modoTodas(){const t=igSel==='TODAS';$('#todasAviso').hidden=!t;['.sec:not(#todasAviso)'].forEach(q=>document.querySelectorAll('#v-lancar '+q).forEach(x=>x.hidden=t));$('#enviar').disabled=t;$('#secIg').hidden=!t;
+  const aj=document.querySelector('.tabs button[data-v="ajustes"]');if(aj)aj.hidden=t;if(t&&!$('#v-ajustes').hidden)show('relatorio')}
+$('#igSel').onchange=async e=>{
+  igSel=e.target.value;sel.culto=null;sel.campanha=null;lista=[];modoTodas();
+  if(!$('#v-relatorio').hidden)renderRel();
+  try{if(igSel!=='TODAS'){const j=await call('entrar');if(j.ok)aplicaCfg(j)}await carregarLista()}catch(err){if(err.code!=='pin')toast(msgErro(err))}
+};
 /* ---------- views ---------- */
 function show(v){
   document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v));
@@ -392,7 +415,8 @@ function chips(el,items,key){
   el.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{sel[key]=c.dataset.x;chips(el,items,key)});
 }
 function renderCfg(){
-  $('#igreja').textContent=cfg.nome;$('#pinIgreja').textContent=cfg.nome;
+  $('#igreja').textContent=cfg.nome;
+  if(!cfg.cultos.includes('Avulso'))cfg.cultos=[...cfg.cultos,'Avulso'];
   if(sel.culto&&!cfg.cultos.includes(sel.culto))sel.culto=null;
   if(sel.campanha&&!cfg.campanhas.includes(sel.campanha))sel.campanha=null;
   chips($('#cultos'),cfg.cultos,'culto');chips($('#campanhas'),cfg.campanhas,'campanha');
@@ -432,7 +456,7 @@ $('#enviar').onclick=async()=>{
     const j=await call('lancar',{registro,fotos:fb});
     if(!j.ok)throw Object.assign(new Error(j.erro),{code:j.erro});
     ls.set('mf_resp',registro.responsavel);ls.set('mf_conf',registro.conferente);
-    const rec={...registro,protocolo:j.protocolo,total:j.total??total,criadoEm:j.criadoEm,fotos:j.fotos||[],_imgs:fotos.map(f=>f.url)};
+    const rec={...registro,igreja:j.igreja||cfg.sigla,protocolo:j.protocolo,total:j.total??total,criadoEm:j.criadoEm,fotos:j.fotos||[],_imgs:fotos.map(f=>f.url)};
     fotos=[];drawThumbs();
     ['dinheiro','maquina','moedas','pix'].forEach(k=>$('#v-'+k).value='');$('#obs').value='';sel.campanha=null;renderCfg();upTotal();banner('');
     abrir(rec,true);
@@ -442,11 +466,11 @@ $('#enviar').onclick=async()=>{
 };
 
 /* ---------- comprovante ---------- */
-function texto(r){return [`*Comprovante de Entrada – ${cfg.nome}*`,`Protocolo: *${r.protocolo}*`,``,`Culto: ${dataBR(r.data)} – ${r.culto}`,`Campanha: ${r.campanha}`,``,`Dinheiro: ${fm(r.dinheiro)}`,`Máquina: ${fm(r.maquina)}`,`Moedas: ${fm(r.moedas)}`+(r.pix?`\nPIX: ${fm(r.pix)}`:''),`*Total: ${fm(r.total)}*`,``,`Responsável: ${nomeResp(r)}`+(r.conferente?`\nConferente: ${r.conferente}`:''),(r.fotos||[]).length?`Fotos anexadas ao relatório: ${r.fotos.length}`:'',r.obs?`Obs.: ${r.obs}`:''].filter((x,i,a)=>x!==''||a[i-1]!=='').join('\n').trim()}
+function texto(r){return [`*Comprovante de Entrada – ${nomeRec(r)}*`,`Protocolo: *${r.protocolo}*`,``,`Culto: ${dataBR(r.data)} – ${r.culto}`,`Campanha: ${r.campanha}`,``,`Dinheiro: ${fm(r.dinheiro)}`,`Máquina: ${fm(r.maquina)}`,`Moedas: ${fm(r.moedas)}`+(r.pix?`\nPIX: ${fm(r.pix)}`:''),`*Total: ${fm(r.total)}*`,``,`Responsável: ${nomeResp(r)}`+(r.conferente?`\nConferente: ${r.conferente}`:''),(r.fotos||[]).length?`Fotos anexadas ao relatório: ${r.fotos.length}`:'',r.obs?`Obs.: ${r.obs}`:''].filter((x,i,a)=>x!==''||a[i-1]!=='').join('\n').trim()}
 function abrir(r,novo){
   const n=(r.fotos||[]).length;
   const fts=Array.from({length:n},(_,k)=>`<img alt="Foto do lançamento" data-k="${k}"${r._imgs&&r._imgs[k]?` src="${r._imgs[k]}"`:''}>`).join('');
-  $('#sheet').innerHTML=`<div class="rcpt"><div class="hd"><small>Comprovante de entrada</small><h3>${esc(cfg.nome)}</h3></div><div class="perf"></div>
+  $('#sheet').innerHTML=`<div class="rcpt"><div class="hd"><small>Comprovante de entrada</small><h3>${esc(nomeRec(r))}</h3></div><div class="perf"></div>
   <div class="bd"><div class="prot"><span style="color:#6f6a65">Protocolo</span><b>${esc(r.protocolo)}</b></div>
   <dl class="kv"><dt>Culto</dt><dd>${esc(dataBR(r.data))}<br>${esc(r.culto)}</dd><dt>Campanha</dt><dd>${esc(r.campanha)}</dd></dl>
   <dl class="kv"><dt>Dinheiro</dt><dd class="n">${fm(r.dinheiro)}</dd><dt>Máquina</dt><dd class="n">${fm(r.maquina)}</dd><dt>Moedas</dt><dd class="n">${fm(r.moedas)}</dd>${r.pix?`<dt>PIX</dt><dd class="n">${fm(r.pix)}</dd>`:''}</dl>
@@ -465,13 +489,13 @@ function abrir(r,novo){
   $('#sheet').querySelectorAll('.fotos img').forEach(i=>i.onclick=()=>{if(i.src){$('#lbImg').src=i.src;$('#lb').classList.add('on')}});
   if(n&&admin&&!(r._imgs&&r._imgs.length===n))carregaFotos(r);
   const d=$('#delBtn');if(d){let arm=false;d.onclick=async()=>{if(!arm){arm=true;d.textContent='Toque de novo para confirmar a exclusão';return}
-    try{const j=await call('excluir',{protocolo:r.protocolo});if(!j.ok)throw new Error();$('#ov').classList.remove('on');toast('Lançamento excluído');carregarLista()}catch(e){if(e.code!=='pin')toast('Não foi possível excluir')}}}
+    try{const j=await call('excluir',{protocolo:r.protocolo,igrejaRegistro:r.igreja});if(!j.ok)throw new Error();$('#ov').classList.remove('on');toast('Lançamento excluído');carregarLista()}catch(e){if(e.code!=='pin')toast('Não foi possível excluir')}}}
 }
 async function carregaFotos(r){
   r._imgs=r._imgs||[];
   await Promise.all(r.fotos.map(async(id,k)=>{
     if(r._imgs[k])return;
-    try{const j=await call('foto',{id});if(j.ok){r._imgs[k]=`data:${j.mime||'image/jpeg'};base64,${j.b64}`;const im=$(`#sheet .fotos img[data-k="${k}"]`);if(im)im.src=r._imgs[k]}}catch(e){}
+    try{const j=await call('foto',{id,igrejaRegistro:r.igreja});if(j.ok){r._imgs[k]=`data:${j.mime||'image/jpeg'};base64,${j.b64}`;const im=$(`#sheet .fotos img[data-k="${k}"]`);if(im)im.src=r._imgs[k]}}catch(e){}
   }));
 }
 $('#lb').onclick=()=>$('#lb').classList.remove('on');
@@ -487,7 +511,7 @@ function desenha(r,imgs){
   const hg=x.createLinearGradient(60,60,W-60,290);hg.addColorStop(0,'#2c2c2e');hg.addColorStop(1,'#161617');x.fillStyle=hg;x.fillRect(60,60,W-120,230);
   x.fillStyle='#c49a6c';x.fillRect(60,280,W-120,10);x.fillStyle='#fff';for(let i=60;i<W-60;i+=36){x.beginPath();x.arc(i+18,290,12,0,Math.PI*2);x.fill()}
   x.fillStyle='#c49a6c';x.font=`600 32px ${F}`;x.fillText('Comprovante de entrada',110,140);
-  x.fillStyle='#fff';x.font=`700 52px ${O}`;x.fillText(cfg.nome.slice(0,30),110,215);
+  x.fillStyle='#fff';x.font=`700 52px ${O}`;x.fillText(nomeRec(r).slice(0,30),110,215);
   let y=380;const line=()=>{x.strokeStyle='#d6d2cd';x.setLineDash([10,8]);x.lineWidth=2;x.beginPath();x.moveTo(110,y);x.lineTo(W-110,y);x.stroke();x.setLineDash([])};
   const kv=(k,v,bold)=>{x.fillStyle='#6f6a65';x.font=`400 34px ${F}`;x.textAlign='left';x.fillText(k,110,y);x.fillStyle='#1e1c1a';x.font=`${bold?700:600} 36px ${bold?O:F}`;x.textAlign='right';x.fillText(v,W-110,y);x.textAlign='left';y+=62};
   kv('Protocolo',r.protocolo,1);y-=20;line();y+=70;
@@ -531,30 +555,31 @@ function rows(el,map){const t=Object.entries(map).sort((a,b)=>b[1]-a[1]),mx=t[0]
   el.innerHTML=t.length?t.map(([k,v])=>`<div class="row"><span class="lbl">${esc(k)}</span><span class="val">${fm(v)}</span><div class="track"><div style="width:${Math.max(2,v/mx*100)}%"></div></div></div>`).join(''):'<p class="hint">Nenhum lançamento.</p>'}
 function renderRel(){
   const L=doMes(),tot=L.reduce((s,r)=>s+(r.total||0),0),camp={},cul={},m={dinheiro:0,maquina:0,moedas:0,pix:0};
-  L.forEach(r=>{camp[r.campanha]=(camp[r.campanha]||0)+r.total;const k=`${dataBR(r.data)}\n${r.culto}`;cul[k]=(cul[k]||0)+r.total;m.dinheiro+=r.dinheiro||0;m.maquina+=r.maquina||0;m.moedas+=r.moedas||0;m.pix+=r.pix||0});
+  L.forEach(r=>{camp[r.campanha]=(camp[r.campanha]||0)+r.total;const k=`${dataBR(r.data)}\n${igSel==='TODAS'?(r.igreja+' · '):''}${r.culto}`;cul[k]=(cul[k]||0)+r.total;m.dinheiro+=r.dinheiro||0;m.maquina+=r.maquina||0;m.moedas+=r.moedas||0;m.pix+=r.pix||0});
   $('#rTotal').textContent=fm(tot);$('#rCount').textContent=L.length?`${L.length} lançamento${L.length>1?'s':''}`:'';
   $('#rMeios').innerHTML=[['Dinheiro',m.dinheiro],['Máquina',m.maquina],['Moedas',m.moedas],['PIX',m.pix]].map(([k,v])=>`<div><small>${k}</small><b>${fm(v)}</b></div>`).join('');
   rows($('#rCamp'),camp);rows($('#rCulto'),cul);
+  if(igSel==='TODAS'){const pi={};L.forEach(r=>{const n=nomeIg(r.igreja)||r.igreja;pi[n]=(pi[n]||0)+r.total});rows($('#rIg'),pi)}
   if(!L.length){$('#rList').innerHTML='<div class="empty">Nenhum lançamento neste mês.</div>';return}
   let last='',h='';L.forEach((r,i)=>{if(r.data!==last){last=r.data;h+=`<div class="day">${esc(dataBR(r.data))}</div>`}
-    h+=`<button class="item" data-i="${i}"><b>${esc(r.campanha)}</b><span class="val">${fm(r.total)}</span><small>${esc(r.culto)} · <span class="nw">${esc(r.protocolo)}</span></small><small style="text-align:right">${(r.fotos||[]).length?r.fotos.length+' foto(s)':''}</small></button>`});
+    h+=`<button class="item" data-i="${i}"><b>${igSel==='TODAS'?`<span class="igtag">${esc(r.igreja)}</span>`:''}${esc(r.campanha)}</b><span class="val">${fm(r.total)}</span><small>${esc(r.culto)} · <span class="nw">${esc(r.protocolo)}</span></small><small style="text-align:right">${(r.fotos||[]).length?r.fotos.length+' foto(s)':''}</small></button>`});
   $('#rList').innerHTML=h;$('#rList').querySelectorAll('.item').forEach(b=>b.onclick=()=>abrir(L[+b.dataset.i],false));
 }
 $('#cpRel').onclick=async()=>{const L=doMes(),camp={};L.forEach(r=>camp[r.campanha]=(camp[r.campanha]||0)+r.total);
-  const t=[`*Resumo ${$('#mes').value.split('-').reverse().join('/')} – ${cfg.nome}*`,...Object.entries(camp).map(([k,v])=>`${k}: ${fm(v)}`),`*Total: ${fm(L.reduce((s,r)=>s+r.total,0))}*`].join('\n');
+  const t=[`*Resumo ${$('#mes').value.split('-').reverse().join('/')} – ${igSel==='TODAS'?'Igrejas do Monte':cfg.nome}*`,...Object.entries(camp).map(([k,v])=>`${k}: ${fm(v)}`),`*Total: ${fm(L.reduce((s,r)=>s+r.total,0))}*`].join('\n');
   try{await navigator.clipboard.writeText(t);toast('Resumo copiado')}catch(e){toast('Não foi possível copiar')}};
 $('#csv').onclick=()=>{const q=v=>`"${String(v??'').replace(/"/g,'""')}"`,n=v=>(v||0).toFixed(2).replace('.',',');
-  const L=doMes(),out=['Protocolo;Data;Culto;Campanha;Dinheiro;Máquina;Moedas;PIX;Total;Responsável;Conferente;Fotos;Obs',...L.map(r=>[q(r.protocolo),q(r.data.split('-').reverse().join('/')),q(r.culto),q(r.campanha),n(r.dinheiro),n(r.maquina),n(r.moedas),n(r.pix),n(r.total),q(nomeResp(r)),q(r.conferente),(r.fotos||[]).length,q(r.obs)].join(';'))].join('\n');
-  baixar(new Blob(['﻿'+out],{type:'text/csv;charset=utf-8'}),`Monte Finance ${$('#mes').value}.csv`)};
+  const L=doMes(),out=['Igreja;Protocolo;Data;Culto;Campanha;Dinheiro;Máquina;Moedas;PIX;Total;Responsável;Conferente;Fotos;Obs',...L.map(r=>[q(nomeIg(r.igreja)||cfg.nome),q(r.protocolo),q(r.data.split('-').reverse().join('/')),q(r.culto),q(r.campanha),n(r.dinheiro),n(r.maquina),n(r.moedas),n(r.pix),n(r.total),q(nomeResp(r)),q(r.conferente),(r.fotos||[]).length,q(r.obs)].join(';'))].join('\n');
+  baixar(new Blob(['﻿'+out],{type:'text/csv;charset=utf-8'}),`Monte Finance ${igSel==='TODAS'?'Todas':(cfg.sigla||'')} ${$('#mes').value}.csv`)};
 
 /* ---------- ajustes (admin) ---------- */
 const siglaOk=()=>(cfg.sigla||DEF.sigla).toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g,'')||DEF.sigla;
-function fillCfg(){$('#cfNome').value=cfg.nome;$('#cfSigla').value=siglaOk();$('#cfCultos').value=cfg.cultos.join('\n');$('#cfCamp').value=cfg.campanhas.join('\n');
-  const ro=!admin;['#cfNome','#cfSigla','#cfCultos','#cfCamp'].forEach(s=>$(s).readOnly=ro);$('#cfSave').hidden=ro;$('#cfHint').textContent=ro?'Somente quem administra o app pode alterar estes ajustes.':''}
+function fillCfg(){$('#cfNome').value=cfg.nome;$('#cfSigla').value=cfg.sigla||siglaOk();$('#cfCultos').value=cfg.cultos.join('\n');$('#cfCamp').value=cfg.campanhas.join('\n');
+  const ro=!admin;['#cfNome','#cfCultos','#cfCamp'].forEach(s=>$(s).readOnly=ro);$('#cfSave').hidden=ro;$('#cfHint').textContent=ro?'Somente quem administra o app pode alterar estes ajustes.':''}
 $('#cfSave').onclick=async()=>{const L=s=>[...new Set($(s).value.split('\n').map(x=>x.trim()).filter(Boolean))];
   const n={nome:$('#cfNome').value.trim()||DEF.nome,sigla:$('#cfSigla').value.toUpperCase().replace(/[^A-Z0-9]/g,'')||DEF.sigla,cultos:L('#cfCultos'),campanhas:L('#cfCamp')};
   if(!n.cultos.length||!n.campanhas.length){toast('Informe ao menos um culto e uma classificação');return}
-  try{const j=await call('salvarConfig',{cfg:n});if(!j.ok)throw new Error();const c=j.cfg||n;cfg={nome:c.nome,sigla:c.sigla,cultos:c.cultos,campanhas:c.campanhas};renderCfg();toast('Ajustes salvos')}catch(e){if(e.code!=='pin')toast('Não foi possível salvar')}};
+  try{const j=await call('salvarConfig',{cfg:n});if(!j.ok)throw new Error();aplicaCfg({cfg:j.cfg||n});toast('Ajustes salvos')}catch(e){if(e.code!=='pin')toast('Não foi possível salvar')}};
 
 renderCfg();upTotal();
 document.addEventListener('focusin',e=>{if(e.target.matches('#v-lancar textarea,#v-lancar input:not([type=file]):not([type=date])')&&matchMedia('(max-width:700px)').matches)document.body.classList.add('typing')});

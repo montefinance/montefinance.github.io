@@ -1,21 +1,28 @@
 /**
- * MONTE FINANCE — motor (Google Apps Script)
- * Igreja do Monte São Paulo
+ * MONTE FINANCE — motor (Google Apps Script) — versão 2, várias igrejas
  *
  * NÃO escreva PINs neste código. Eles ficam em:
  *   Configurações do projeto (engrenagem) › Propriedades do script
- *     PIN_RESPONSAVEL  = PIN usado pelos Responsáveis
- *     PIN_ADMIN        = PIN só do administrador
+ *     PIN_ADMIN_GERAL                     = administrador geral (todas as igrejas)
+ *     PIN_IGMSP_RESP   / PIN_IGMSP_ADMIN  = São Paulo   (PIN_RESPONSAVEL / PIN_ADMIN antigos também valem)
+ *     PIN_IGMARA_RESP  / PIN_IGMARA_ADMIN = Arapongas
+ *     PIN_IGMMGA_RESP  / PIN_IGMMGA_ADMIN = Maringá
+ *     PIN_MALPHA_RESP  / PIN_MALPHA_ADMIN = Alphaville
+ *   Use um PIN diferente para cada um.
  *
- * Publicar: Implantar › Nova implantação › App da Web
- *   Executar como: Eu   |   Quem pode acessar: Qualquer pessoa
+ * Publicar: Implantar › Gerenciar implantações › editar › Versão: Nova versão › Implantar
  */
-const VERSAO = 1;
-const PLANILHA_ID = '1Dcr5_Bk6OP-FOHDL2Q0zmE5zfLa2ZY-He1MXbdOudpY';
-const PASTA_FOTOS_ID = '1Rn7XEfkcXjjijp9QPAYV-asuhiNDV5rr';
+const VERSAO = 2;
+const FUSO = 'America/Sao_Paulo';
+const IGREJAS = {
+  IGMSP:  { nome: 'Igreja do Monte São Paulo', planilha: '1Dcr5_Bk6OP-FOHDL2Q0zmE5zfLa2ZY-He1MXbdOudpY', fotos: '1Rn7XEfkcXjjijp9QPAYV-asuhiNDV5rr' },
+  IGMARA: { nome: 'Igreja do Monte Arapongas', planilha: '1Db8OK0kk4vmYIXhmL1gmqGy2YSItkZRgd_b31hDuPrA', fotos: '1Y--bOzcagTEJb9uZxmoClpsZmURNG-tv' },
+  IGMMGA: { nome: 'Igreja do Monte Maringá',   planilha: '156_BnM07VLS2CF_5wQda7ZFwfazk3B2zeV6qQBExOKQ', fotos: '1k1QSxElVUZnOrDS8xjMrS84ibqW8nZNV' },
+  MALPHA: { nome: 'Monte Alphaville',          planilha: '14plWKXhjrM3-V50P4jxejHAQ3Q2hO4xTxkFI9tR9xs0', fotos: '1ov7Qi4iO7ZzdBJSlcKzJn4duUy7GRf6g' }
+};
 const ABA = 'Lançamentos';
 const ABA_CFG = 'Config';
-const FUSO = 'America/Sao_Paulo';
+const AVULSO = 'Avulso';
 // nome da coluna na planilha para cada campo; campos novos viram colunas novas sozinhos
 const COLUNAS = {
   protocolo: 'Protocolo', data: 'Data', culto: 'Culto', campanha: 'Classificação',
@@ -32,16 +39,36 @@ function doGet() {
 function doPost(e) {
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    const papel = papelDoPin(String(req.pin || ''));
-    if (!papel) { Utilities.sleep(1500); return saida({ ok: false, erro: 'pin' }); }
-    const admin = papel === 'admin';
+    const ac = acesso(String(req.pin || ''));
+    if (!ac) { Utilities.sleep(1500); return saida({ ok: false, erro: 'pin' }); }
+    const geral = ac.papel === 'geral', admin = geral || ac.papel === 'admin';
+    // igreja da operação: fixa pelo PIN; o admin geral escolhe
+    let ig = ac.igreja;
+    if (geral) ig = IGREJAS[req.igreja] ? req.igreja : (req.igreja === 'TODAS' ? 'TODAS' : 'IGMSP');
+    const especifica = ig !== 'TODAS';
     switch (req.acao) {
-      case 'entrar': return saida({ ok: true, papel: papel, cfg: lerConfig(), versao: VERSAO });
-      case 'lancar': return saida(lancar(req.registro || {}, req.fotos || []));
-      case 'listar': if (admin) return saida({ ok: true, lista: listar() }); break;
-      case 'foto': if (admin) return saida(foto(String(req.id || ''))); break;
-      case 'excluir': if (admin) return saida(excluir(String(req.protocolo || ''))); break;
-      case 'salvarConfig': if (admin) { salvarConfig(req.cfg || {}); return saida({ ok: true, cfg: lerConfig() }); } break;
+      case 'entrar': {
+        const base = especifica ? ig : 'IGMSP';
+        const r = { ok: true, papel: ac.papel, igreja: base, nomeIgreja: IGREJAS[base].nome, cfg: lerConfig(base), versao: VERSAO };
+        if (geral) r.igrejas = Object.keys(IGREJAS).map(s => ({ sigla: s, nome: IGREJAS[s].nome }));
+        return saida(r);
+      }
+      case 'lancar':
+        if (!especifica) return saida({ ok: false, erro: 'igreja' });
+        return saida(lancar(ig, req.registro || {}, req.fotos || []));
+      case 'listar':
+        if (!admin) break;
+        return saida({ ok: true, lista: especifica ? listar(ig) : Object.keys(IGREJAS).reduce((a, s) => a.concat(listar(s)), []) });
+      case 'foto':
+        if (!admin) break;
+        return saida(foto(geral && IGREJAS[req.igrejaRegistro] ? req.igrejaRegistro : (especifica ? ig : ''), String(req.id || '')));
+      case 'excluir':
+        if (!admin) break;
+        return saida(excluir(geral && IGREJAS[req.igrejaRegistro] ? req.igrejaRegistro : (especifica ? ig : ''), String(req.protocolo || '')));
+      case 'salvarConfig':
+        if (!admin || !especifica) break;
+        salvarConfig(ig, req.cfg || {});
+        return saida({ ok: true, cfg: lerConfig(ig) });
     }
     return saida({ ok: false, erro: 'acesso' });
   } catch (err) {
@@ -49,17 +76,20 @@ function doPost(e) {
   }
 }
 
-function papelDoPin(pin) {
+function acesso(pin) {
   if (!pin) return null;
-  const p = PropertiesService.getScriptProperties();
-  const adm = p.getProperty('PIN_ADMIN'), resp = p.getProperty('PIN_RESPONSAVEL');
-  if (adm && pin === adm) return 'admin';
-  if (resp && pin === resp) return 'responsavel';
+  const p = PropertiesService.getScriptProperties().getProperties();
+  if (p.PIN_ADMIN_GERAL && pin === p.PIN_ADMIN_GERAL) return { papel: 'geral', igreja: null };
+  for (const s of Object.keys(IGREJAS)) {
+    const adm = p['PIN_' + s + '_ADMIN'] || (s === 'IGMSP' ? p.PIN_ADMIN : '');
+    const resp = p['PIN_' + s + '_RESP'] || (s === 'IGMSP' ? p.PIN_RESPONSAVEL : '');
+    if (adm && pin === adm) return { papel: 'admin', igreja: s };
+    if (resp && pin === resp) return { papel: 'responsavel', igreja: s };
+  }
   return null;
 }
 
-function planilha() { return SpreadsheetApp.openById(PLANILHA_ID); }
-function aba(nome) { return planilha().getSheetByName(nome); }
+function aba(ig, nome) { return SpreadsheetApp.openById(IGREJAS[ig].planilha).getSheetByName(nome); }
 function saida(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function num(v) { const n = Number(v); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; }
 function texto(v) { // evita que um texto vire fórmula na planilha
@@ -67,25 +97,21 @@ function texto(v) { // evita que um texto vire fórmula na planilha
   return /^[=+\-@]/.test(s) ? "'" + s : s;
 }
 
-/* ---------- configuração (aba Config) ---------- */
-function lerConfig() {
-  const sh = aba(ABA_CFG);
+/* ---------- configuração (aba Config de cada igreja) ---------- */
+function lerConfig(ig) {
+  const sh = aba(ig, ABA_CFG);
   const lista = col => sh.getRange(2, col, 200, 1).getValues().map(r => String(r[0]).trim()).filter(Boolean);
-  return {
-    nome: String(sh.getRange('B1').getValue() || 'Igreja do Monte São Paulo'),
-    sigla: String(sh.getRange('B2').getValue() || 'IGMSP'),
-    cultos: lista(4),
-    campanhas: lista(5)
-  };
+  const cultos = lista(4);
+  if (cultos.indexOf(AVULSO) < 0) cultos.push(AVULSO);
+  return { nome: String(sh.getRange('B1').getValue() || IGREJAS[ig].nome), sigla: ig, cultos: cultos, campanhas: lista(5) };
 }
 
-function salvarConfig(c) {
-  const sh = aba(ABA_CFG);
+function salvarConfig(ig, c) {
+  const sh = aba(ig, ABA_CFG);
   const limpa = a => (Array.isArray(a) ? a : []).map(x => texto(x).trim()).filter(Boolean).slice(0, 150);
   if (c.nome) sh.getRange('B1').setValue(texto(c.nome));
-  if (c.sigla) sh.getRange('B2').setValue(String(c.sigla).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10));
   const cultos = limpa(c.cultos), camp = limpa(c.campanhas);
-  if (cultos.length) { sh.getRange(2, 4, 200, 1).clearContent(); sh.getRange(2, 4, cultos.length, 1).setValues(cultos.map(x => [x])); }
+  if (cultos.length) { if (cultos.indexOf(AVULSO) < 0) cultos.push(AVULSO); sh.getRange(2, 4, 200, 1).clearContent(); sh.getRange(2, 4, cultos.length, 1).setValues(cultos.map(x => [x])); }
   if (camp.length) { sh.getRange(2, 5, 200, 1).clearContent(); sh.getRange(2, 5, camp.length, 1).setValues(camp.map(x => [x])); }
 }
 
@@ -95,25 +121,23 @@ function cabecalho(sh) {
   return sh.getRange(1, 1, 1, n).getValues()[0].map(String);
 }
 
-function lancar(reg, fotos) {
+function lancar(ig, reg, fotos) {
   const d = String(reg.data || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return { ok: false, erro: 'data' };
   if (!VALORES.some(k => num(reg[k]) > 0)) return { ok: false, erro: 'valor' };
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
-    const sh = aba(ABA);
-    const cfg = lerConfig();
-    const sigla = (cfg.sigla || 'IGMSP').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'IGMSP';
+    const sh = aba(ig, ABA);
     const [y, m, dd] = d.split('-');
-    const base = sigla + dd + m + y;
+    const base = ig + dd + m + y;
     const cab = cabecalho(sh), cp = cab.indexOf(COLUNAS.protocolo);
     const usados = new Set();
     if (cp >= 0 && sh.getLastRow() > 1) sh.getRange(2, cp + 1, sh.getLastRow() - 1, 1).getValues().forEach(r => usados.add(String(r[0])));
     let prot = base, n = 1;
     while (usados.has(prot)) { n++; prot = base + '-' + ('0' + n).slice(-2); }
 
-    const pasta = DriveApp.getFolderById(PASTA_FOTOS_ID);
+    const pasta = DriveApp.getFolderById(IGREJAS[ig].fotos);
     const links = [], ids = [];
     (Array.isArray(fotos) ? fotos : []).slice(0, 10).forEach((b64, i) => {
       const blob = Utilities.newBlob(Utilities.base64Decode(String(b64)), 'image/jpeg', prot + '-' + (i + 1) + '.jpg');
@@ -122,7 +146,8 @@ function lancar(reg, fotos) {
     });
 
     const rec = {};
-    Object.keys(reg).forEach(k => { if (/^[a-zA-Z][\w]{0,40}$/.test(k) && !(k in COLUNAS && ['protocolo', 'total', 'fotos', 'criadoEm', 'data'].indexOf(k) >= 0)) rec[k] = typeof reg[k] === 'number' ? reg[k] : texto(reg[k]); });
+    const reservados = ['protocolo', 'total', 'fotos', 'criadoEm', 'data', 'igreja'];
+    Object.keys(reg).forEach(k => { if (/^[a-zA-Z][\w]{0,40}$/.test(k) && reservados.indexOf(k) < 0) rec[k] = typeof reg[k] === 'number' ? reg[k] : texto(reg[k]); });
     VALORES.forEach(k => rec[k] = num(reg[k]));
     rec.protocolo = prot;
     rec.data = new Date(Number(y), Number(m) - 1, Number(dd));
@@ -130,7 +155,6 @@ function lancar(reg, fotos) {
     rec.fotos = links.join('\n');
     rec.criadoEm = new Date();
 
-    // monta a linha seguindo o cabeçalho; campos novos ganham coluna nova
     Object.keys(rec).forEach(k => {
       const t = COLUNAS[k] || k;
       if (cab.indexOf(t) < 0) { cab.push(t); sh.getRange(1, cab.length).setValue(t).setFontWeight('bold'); }
@@ -144,14 +168,14 @@ function lancar(reg, fotos) {
     if (cd >= 0) sh.getRange(r, cd + 1).setNumberFormat('dd/MM/yyyy');
     if (cc >= 0) sh.getRange(r, cc + 1).setNumberFormat('dd/MM/yyyy HH:mm');
     VALORES.concat(['total']).forEach(k => { const i = cab.indexOf(COLUNAS[k]); if (i >= 0) sh.getRange(r, i + 1).setNumberFormat('"R$" #,##0.00'); });
-    return { ok: true, protocolo: prot, criadoEm: rec.criadoEm.getTime(), total: rec.total, fotos: ids };
+    return { ok: true, igreja: ig, protocolo: prot, criadoEm: rec.criadoEm.getTime(), total: rec.total, fotos: ids };
   } finally {
     lock.releaseLock();
   }
 }
 
-function listar() {
-  const sh = aba(ABA);
+function listar(ig) {
+  const sh = aba(ig, ABA);
   if (sh.getLastRow() < 2) return [];
   const cab = cabecalho(sh);
   const chave = t => Object.keys(COLUNAS).find(c => COLUNAS[c] === t) || t;
@@ -164,23 +188,25 @@ function listar() {
     });
     o.fotos = String(o.fotos || '').match(/[-\w]{25,}/g) || [];
     VALORES.concat(['total']).forEach(k => o[k] = Number(o[k]) || 0);
+    o.igreja = ig;
     return o;
   }).filter(o => o.protocolo);
 }
 
-function foto(id) {
-  if (!/^[-\w]{20,}$/.test(id)) return { ok: false, erro: 'foto' };
+function foto(ig, id) {
+  if (!IGREJAS[ig] || !/^[-\w]{20,}$/.test(id)) return { ok: false, erro: 'foto' };
   const f = DriveApp.getFileById(id);
   const pais = f.getParents();
   let ok = false;
-  while (pais.hasNext()) if (pais.next().getId() === PASTA_FOTOS_ID) ok = true;
+  while (pais.hasNext()) if (pais.next().getId() === IGREJAS[ig].fotos) ok = true;
   if (!ok) return { ok: false, erro: 'foto' };
   const b = f.getBlob();
   return { ok: true, mime: b.getContentType(), b64: Utilities.base64Encode(b.getBytes()) };
 }
 
-function excluir(prot) {
-  const sh = aba(ABA);
+function excluir(ig, prot) {
+  if (!IGREJAS[ig]) return { ok: false, erro: 'igreja' };
+  const sh = aba(ig, ABA);
   const cab = cabecalho(sh), cp = cab.indexOf(COLUNAS.protocolo);
   if (cp < 0 || sh.getLastRow() < 2) return { ok: false, erro: 'nao_encontrado' };
   const vals = sh.getRange(2, cp + 1, sh.getLastRow() - 1, 1).getValues();
@@ -190,11 +216,12 @@ function excluir(prot) {
   return { ok: false, erro: 'nao_encontrado' };
 }
 
-/** Rode esta função uma vez pelo editor (botão Executar) para autorizar o acesso à planilha e ao Drive. */
+/** Rode pelo editor (Executar) para autorizar e conferir planilhas, pastas e PINs. */
 function autorizar() {
-  Logger.log('Planilha: ' + planilha().getName());
-  Logger.log('Pasta de fotos: ' + DriveApp.getFolderById(PASTA_FOTOS_ID).getName());
-  const p = PropertiesService.getScriptProperties();
-  Logger.log('PIN_RESPONSAVEL definido: ' + !!p.getProperty('PIN_RESPONSAVEL'));
-  Logger.log('PIN_ADMIN definido: ' + !!p.getProperty('PIN_ADMIN'));
+  const p = PropertiesService.getScriptProperties().getProperties();
+  Logger.log('PIN_ADMIN_GERAL definido: ' + !!p.PIN_ADMIN_GERAL);
+  Object.keys(IGREJAS).forEach(s => {
+    Logger.log(s + ': planilha "' + SpreadsheetApp.openById(IGREJAS[s].planilha).getName() + '", fotos "' + DriveApp.getFolderById(IGREJAS[s].fotos).getName() + '"' +
+      ' | RESP: ' + !!(p['PIN_' + s + '_RESP'] || (s === 'IGMSP' && p.PIN_RESPONSAVEL)) + ' | ADMIN: ' + !!(p['PIN_' + s + '_ADMIN'] || (s === 'IGMSP' && p.PIN_ADMIN)));
+  });
 }
