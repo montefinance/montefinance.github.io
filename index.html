@@ -489,7 +489,7 @@ function abrir(r,novo){
   $('#sheet').querySelectorAll('.fotos img').forEach(i=>i.onclick=()=>{if(i.src){$('#lbImg').src=i.src;$('#lb').classList.add('on')}});
   if(n&&admin&&!(r._imgs&&r._imgs.length===n))carregaFotos(r);
   const d=$('#delBtn');if(d){let arm=false;d.onclick=async()=>{if(!arm){arm=true;d.textContent='Toque de novo para confirmar a exclusão';return}
-    try{const j=await call('excluir',{protocolo:r.protocolo,igrejaRegistro:r.igreja});if(!j.ok)throw new Error();$('#ov').classList.remove('on');toast('Lançamento excluído');carregarLista()}catch(e){if(e.code!=='pin')toast('Não foi possível excluir')}}}
+    try{const j=await call('excluir',{protocolo:r.protocolo,igrejaRegistro:r.igreja});if(!j.ok)throw new Error();$('#ov').classList.remove('on');toast('Lançamento excluído (guardado na aba Excluídos)');carregarLista()}catch(e){if(e.code!=='pin')toast('Não foi possível excluir')}}}
 }
 async function carregaFotos(r){
   r._imgs=r._imgs||[];

@@ -10,6 +10,8 @@
  *     PIN_MALPHA_RESP  / PIN_MALPHA_ADMIN = Alphaville
  *   Use um PIN diferente para cada um.
  *
+ * Ao excluir um lançamento pelo app, ele vai para a aba "Excluídos" da planilha da igreja (nada se perde).
+ *
  * Publicar: Implantar › Gerenciar implantações › editar › Versão: Nova versão › Implantar
  */
 const VERSAO = 2;
@@ -22,6 +24,7 @@ const IGREJAS = {
 };
 const ABA = 'Lançamentos';
 const ABA_CFG = 'Config';
+const ABA_EXCLUIDOS = 'Excluídos';
 const AVULSO = 'Avulso';
 // nome da coluna na planilha para cada campo; campos novos viram colunas novas sozinhos
 const COLUNAS = {
@@ -64,7 +67,7 @@ function doPost(e) {
         return saida(foto(geral && IGREJAS[req.igrejaRegistro] ? req.igrejaRegistro : (especifica ? ig : ''), String(req.id || '')));
       case 'excluir':
         if (!admin) break;
-        return saida(excluir(geral && IGREJAS[req.igrejaRegistro] ? req.igrejaRegistro : (especifica ? ig : ''), String(req.protocolo || '')));
+        return saida(excluir(geral && IGREJAS[req.igrejaRegistro] ? req.igrejaRegistro : (especifica ? ig : ''), String(req.protocolo || ''), geral ? 'Adm geral' : 'Adm local (' + ac.igreja + ')'));
       case 'salvarConfig':
         if (!admin || !especifica) break;
         salvarConfig(ig, req.cfg || {});
@@ -204,16 +207,38 @@ function foto(ig, id) {
   return { ok: true, mime: b.getContentType(), b64: Utilities.base64Encode(b.getBytes()) };
 }
 
-function excluir(ig, prot) {
+function excluir(ig, prot, quem) {
   if (!IGREJAS[ig]) return { ok: false, erro: 'igreja' };
-  const sh = aba(ig, ABA);
-  const cab = cabecalho(sh), cp = cab.indexOf(COLUNAS.protocolo);
-  if (cp < 0 || sh.getLastRow() < 2) return { ok: false, erro: 'nao_encontrado' };
-  const vals = sh.getRange(2, cp + 1, sh.getLastRow() - 1, 1).getValues();
-  for (let i = vals.length - 1; i >= 0; i--) {
-    if (String(vals[i][0]) === prot) { sh.deleteRow(i + 2); return { ok: true }; }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const sh = aba(ig, ABA);
+    const cab = cabecalho(sh), cp = cab.indexOf(COLUNAS.protocolo);
+    if (cp < 0 || sh.getLastRow() < 2) return { ok: false, erro: 'nao_encontrado' };
+    const vals = sh.getRange(2, cp + 1, sh.getLastRow() - 1, 1).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      if (String(vals[i][0]) !== prot) continue;
+      const linha = sh.getRange(i + 2, 1, 1, cab.length).getValues()[0];
+      // guarda uma cópia na aba "Excluídos" antes de tirar da lista
+      const ss = SpreadsheetApp.openById(IGREJAS[ig].planilha);
+      let ex = ss.getSheetByName(ABA_EXCLUIDOS);
+      if (!ex) ex = ss.insertSheet(ABA_EXCLUIDOS);
+      const cabEx = cab.concat(['Excluído em', 'Excluído por']);
+      if (ex.getLastRow() < 1) { ex.getRange(1, 1, 1, cabEx.length).setValues([cabEx]).setFontWeight('bold'); ex.setFrozenRows(1); }
+      ex.appendRow(linha.concat([new Date(), quem || '']));
+      const r = ex.getLastRow();
+      const cd = cab.indexOf(COLUNAS.data), cc = cab.indexOf(COLUNAS.criadoEm);
+      if (cd >= 0) ex.getRange(r, cd + 1).setNumberFormat('dd/MM/yyyy');
+      if (cc >= 0) ex.getRange(r, cc + 1).setNumberFormat('dd/MM/yyyy HH:mm');
+      ex.getRange(r, cabEx.length - 1).setNumberFormat('dd/MM/yyyy HH:mm');
+      VALORES.concat(['total']).forEach(k => { const j = cab.indexOf(COLUNAS[k]); if (j >= 0) ex.getRange(r, j + 1).setNumberFormat('"R$" #,##0.00'); });
+      sh.deleteRow(i + 2);
+      return { ok: true };
+    }
+    return { ok: false, erro: 'nao_encontrado' };
+  } finally {
+    lock.releaseLock();
   }
-  return { ok: false, erro: 'nao_encontrado' };
 }
 
 /** Rode pelo editor (Executar) para autorizar e conferir planilhas, pastas e PINs. */
