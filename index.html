@@ -337,7 +337,7 @@ const dataBR=s=>{if(!s)return'';const d=dt(s);return `${DIAS[d.getDay()]}, ${pad
 const parse=v=>{v=String(v||'').replace(/[^\d,.-]/g,'');if(!v)return 0;if(v.includes(','))v=v.replace(/\./g,'').replace(',','.');const n=parseFloat(v);return isFinite(n)&&n>0?Math.round(n*100)/100:0};
 const DEF={nome:'Igreja do Monte São Paulo',sigla:'IGMSP',cultos:['Domingo','Terça-feira','Sexta-feira','Sábado'],campanhas:['Dízimo / Oferta','Propósito','Sacrifício','Manutenção da igreja','Voto','Evangelização']};
 const ls={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return''}},set:(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
-let cfg={...DEF},pin='',admin=false,geral=false,igSel='',igrejas=[];
+let cfg={...DEF},pin='',admin=false,geral=false,igSel='',igrejas=[],todos=[],cfgCache={},carregando=false;
 const nomeIg=s=>(igrejas.find(i=>i.sigla===s)||{}).nome||'';
 const nomeRec=r=>(r&&r.igreja&&nomeIg(r.igreja))||cfg.nome;
 let sel={culto:null,campanha:null},fotos=[],lista=[],enviando=false;
@@ -359,7 +359,7 @@ const msgErro=e=>({rede:'Sem conexão. Verifique a internet e tente de novo.',ap
 
 /* ---------- acesso ---------- */
 function sair(msg){
-  pin='';admin=false;geral=false;igSel='';igrejas=[];ls.set('mf_pin','');lista=[];$('#igSel').hidden=true;$('#igreja').hidden=false;$('#igreja').textContent='Igrejas do Monte';
+  pin='';admin=false;geral=false;igSel='';igrejas=[];todos=[];cfgCache={};ls.set('mf_pin','');lista=[];$('#igSel').hidden=true;$('#igreja').hidden=false;$('#igreja').textContent='Igrejas do Monte';
   $('#tabs').hidden=true;$('#sair').hidden=true;document.querySelector('.adm')?.remove();show('lancar');
   $('#pin').hidden=false;$('#pinIn').value='';
   const e=$('#pinErr');e.textContent=msg||'';e.hidden=!msg;
@@ -372,7 +372,7 @@ async function entrar(p,silencioso){
     const j=await call('entrar');
     if(!j.ok)throw new Error();
     ls.set('mf_pin',p);
-    aplicaCfg(j);
+    aplicaCfg(j);if(j.igreja)cfgCache[j.igreja]=j.cfg;
     geral=j.papel==='geral';admin=geral||j.papel==='admin';
     if(geral){igrejas=j.igrejas||[];igSel=igSel||j.igreja||'IGMSP';montaSeletor()}
     $('#pin').hidden=true;$('#sair').hidden=false;
@@ -394,9 +394,13 @@ function montaSeletor(){
 function modoTodas(){const t=igSel==='TODAS';$('#todasAviso').hidden=!t;['.sec:not(#todasAviso)'].forEach(q=>document.querySelectorAll('#v-lancar '+q).forEach(x=>x.hidden=t));$('#enviar').disabled=t;$('#secIg').hidden=!t;
   const aj=document.querySelector('.tabs button[data-v="ajustes"]');if(aj)aj.hidden=t;if(t&&!$('#v-ajustes').hidden)show('relatorio')}
 $('#igSel').onchange=async e=>{
-  igSel=e.target.value;sel.culto=null;sel.campanha=null;lista=[];modoTodas();
-  if(!$('#v-relatorio').hidden)renderRel();
-  try{if(igSel!=='TODAS'){const j=await call('entrar');if(j.ok)aplicaCfg(j)}await carregarLista()}catch(err){if(err.code!=='pin')toast(msgErro(err))}
+  igSel=e.target.value;sel.culto=null;sel.campanha=null;modoTodas();
+  filtraLista(); /* instantâneo: usa os lançamentos já carregados de todas as igrejas */
+  if(igSel==='TODAS')return;
+  const nome=nomeIg(igSel);
+  if(cfgCache[igSel])aplicaCfg({cfg:cfgCache[igSel]});
+  else{cfg={...cfg,nome,sigla:igSel};$('#igreja').textContent=nome;
+    try{const j=await call('entrar');if(j.ok&&igSel===j.igreja){cfgCache[igSel]=j.cfg;aplicaCfg(j)}}catch(err){if(err.code!=='pin')toast(msgErro(err))}}
 };
 /* ---------- views ---------- */
 function show(v){
@@ -543,10 +547,14 @@ async function png(r,btn){
 }
 
 /* ---------- relatórios (admin) ---------- */
+const ordena=l=>l.sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criadoEm||0)-(a.criadoEm||0));
+function filtraLista(){lista=geral?(igSel==='TODAS'?todos.slice():todos.filter(r=>r.igreja===igSel)):todos.slice();if(!$('#v-relatorio').hidden)renderRel()}
 async function carregarLista(){
   if(!admin)return;
-  try{const j=await call('listar');if(j.ok){lista=(j.lista||[]).sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.criadoEm||0)-(a.criadoEm||0));if(!$('#v-relatorio').hidden)renderRel()}}
+  carregando=true;if(!$('#v-relatorio').hidden)renderRel();
+  try{const j=await call('listar',geral?{igreja:'TODAS'}:{});if(j.ok){todos=ordena(j.lista||[]);}}
   catch(e){if(e.code!=='pin')toast('Não foi possível carregar os lançamentos')}
+  finally{carregando=false;filtraLista()}
 }
 $('#atualizar').onclick=async e=>{const b=e.currentTarget;b.disabled=true;await carregarLista();b.disabled=false;toast('Lançamentos atualizados')};
 const mesAtual=()=>hoje().slice(0,7);$('#mes').value=mesAtual();$('#mes').onchange=renderRel;
@@ -556,11 +564,11 @@ function rows(el,map){const t=Object.entries(map).sort((a,b)=>b[1]-a[1]),mx=t[0]
 function renderRel(){
   const L=doMes(),tot=L.reduce((s,r)=>s+(r.total||0),0),camp={},cul={},m={dinheiro:0,maquina:0,moedas:0,pix:0};
   L.forEach(r=>{camp[r.campanha]=(camp[r.campanha]||0)+r.total;const k=`${dataBR(r.data)}\n${igSel==='TODAS'?(r.igreja+' · '):''}${r.culto}`;cul[k]=(cul[k]||0)+r.total;m.dinheiro+=r.dinheiro||0;m.maquina+=r.maquina||0;m.moedas+=r.moedas||0;m.pix+=r.pix||0});
-  $('#rTotal').textContent=fm(tot);$('#rCount').textContent=L.length?`${L.length} lançamento${L.length>1?'s':''}`:'';
+  $('#rTotal').textContent=fm(tot);$('#rCount').textContent=(L.length?`${L.length} lançamento${L.length>1?'s':''}`:'')+(carregando?' · atualizando…':'');
   $('#rMeios').innerHTML=[['Dinheiro',m.dinheiro],['Máquina',m.maquina],['Moedas',m.moedas],['PIX',m.pix]].map(([k,v])=>`<div><small>${k}</small><b>${fm(v)}</b></div>`).join('');
   rows($('#rCamp'),camp);rows($('#rCulto'),cul);
   if(igSel==='TODAS'){const pi={};L.forEach(r=>{const n=nomeIg(r.igreja)||r.igreja;pi[n]=(pi[n]||0)+r.total});rows($('#rIg'),pi)}
-  if(!L.length){$('#rList').innerHTML='<div class="empty">Nenhum lançamento neste mês.</div>';return}
+  if(!L.length){$('#rList').innerHTML=`<div class="empty">${carregando?'Carregando lançamentos…':'Nenhum lançamento neste mês.'}</div>`;return}
   let last='',h='';L.forEach((r,i)=>{if(r.data!==last){last=r.data;h+=`<div class="day">${esc(dataBR(r.data))}</div>`}
     h+=`<button class="item" data-i="${i}"><b>${igSel==='TODAS'?`<span class="igtag">${esc(r.igreja)}</span>`:''}${esc(r.campanha)}</b><span class="val">${fm(r.total)}</span><small>${esc(r.culto)} · <span class="nw">${esc(r.protocolo)}</span></small><small style="text-align:right">${(r.fotos||[]).length?r.fotos.length+' foto(s)':''}</small></button>`});
   $('#rList').innerHTML=h;$('#rList').querySelectorAll('.item').forEach(b=>b.onclick=()=>abrir(L[+b.dataset.i],false));
