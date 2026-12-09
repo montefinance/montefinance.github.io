@@ -350,12 +350,15 @@ const banner=m=>{const b=$('#banner');b.textContent=m||'';b.style.display=m?'blo
 async function call(acao,extra={}){
   if(!API)throw Object.assign(new Error('sem motor'),{code:'api'});
   let r;
-  try{r=await fetch(API,{method:'POST',body:JSON.stringify({acao,pin,igreja:igSel||undefined,...extra})})}catch(e){throw Object.assign(new Error('rede'),{code:'rede'})}
+  const ctl=typeof AbortController!=='undefined'?new AbortController():null,lim=extra._limite||45000;delete extra._limite;
+  const tm=ctl?setTimeout(()=>ctl.abort(),lim):0;
+  try{r=await fetch(API,{method:'POST',body:JSON.stringify({acao,pin,igreja:igSel||undefined,...extra}),signal:ctl?ctl.signal:undefined})}catch(e){clearTimeout(tm);throw Object.assign(new Error('rede'),{code:e&&e.name==='AbortError'?'demora':'rede'})}
+  clearTimeout(tm);
   let j;try{j=await r.json()}catch(e){throw Object.assign(new Error('resposta'),{code:'resposta'})}
   if(!j.ok&&j.erro==='pin'){sair('PIN incorreto ou alterado. Digite novamente.');throw Object.assign(new Error('pin'),{code:'pin'})}
   return j;
 }
-const msgErro=e=>({rede:'Sem conexão. Verifique a internet e tente de novo.',api:'O app ainda não foi ligado ao motor.',pin:'PIN incorreto.'}[e&&e.code]||'Algo deu errado. Tente de novo.');
+const msgErro=e=>({demora:'O Google demorou para responder. Tente de novo.',rede:'Sem conexão. Verifique a internet e tente de novo.',api:'O app ainda não foi ligado ao motor.',pin:'PIN incorreto.'}[e&&e.code]||'Algo deu errado. Tente de novo.');
 
 /* ---------- acesso ---------- */
 function sair(msg){
@@ -555,15 +558,18 @@ async function carregarLista(){
   if(!admin)return;
   carregando=true;if(!$('#v-relatorio').hidden)renderRel();
   try{
-    let j=null;try{j=await call('listar',geral?{igreja:'TODAS'}:{})}catch(e){if(e.code==='pin')throw e}
-    if(j&&j.ok)todos=ordena(j.lista||[]);
-    else if(geral&&igrejas.length){
-      /* se uma igreja não responder, carrega as outras uma a uma e avisa qual falhou */
-      const res=await Promise.all(igrejas.map(i=>call('listar',{igreja:i.sigla}).then(r=>r.ok?r.lista||[]:null).catch(()=>null)));
-      const falhas=igrejas.filter((_,k)=>!res[k]).map(i=>i.nome);
-      todos=ordena(res.filter(Boolean).flat());
+    if(geral&&igrejas.length){
+      /* cada igreja separada e ao mesmo tempo: a que travar não segura as outras */
+      const parcial={};const falhas=[];
+      await Promise.all(igrejas.map(i=>call('listar',{igreja:i.sigla,_limite:25000})
+        .then(r=>{if(!r.ok)throw new Error();parcial[i.sigla]=r.lista||[];todos=ordena(Object.values(parcial).flat());filtraLista()})
+        .catch(e=>{if(e&&e.code==='pin')throw e;falhas.push(i.nome)})));
+      todos=ordena(Object.values(parcial).flat());
       if(falhas.length)toast(`Não carregou: ${falhas.join(', ')}. Toque em Atualizar daqui a pouco.`);
-    }else toast('Não foi possível carregar os lançamentos'+(j&&j.detalhe?` (${String(j.detalhe).slice(0,80)})`:''));
+    }else{
+      const j=await call('listar');
+      if(j.ok)todos=ordena(j.lista||[]);else toast('Não foi possível carregar os lançamentos'+(j.detalhe?` (${String(j.detalhe).slice(0,80)})`:''));
+    }
   }catch(e){if(e.code!=='pin')toast(msgErro(e))}
   finally{carregando=false;filtraLista()}
 }
